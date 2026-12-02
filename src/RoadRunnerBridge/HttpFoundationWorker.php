@@ -80,7 +80,7 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
             $rrRequest->body
         );
 
-        $request->headers->add($rrRequest->headers);
+        $request->headers->add($this->sanitizeHeaders($rrRequest));
 
         return $request;
     }
@@ -173,7 +173,10 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         $server['SERVER_PROTOCOL'] = $request->protocol;
 
         $server['HTTP_USER_AGENT'] = '';
-        foreach ($request->headers as $key => $value) {
+
+        $headers = $this->sanitizeHeaders($request);
+
+        foreach ($headers as $key => $value) {
             $key = strtoupper(str_replace('-', '_', $key));
             if (\in_array($key, ['CONTENT_TYPE', 'CONTENT_LENGTH'])) {
                 $server[$key] = implode(', ', $value);
@@ -225,5 +228,10 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
     private function timeFloat(): float
     {
         return microtime(true);
+    }
+
+    private function sanitizeHeaders(RoadRunnerRequest $request): array
+    {
+        return array_filter($request->headers, fn($h) => !str_contains($h, '_'), ARRAY_FILTER_USE_KEY);
     }
 }
