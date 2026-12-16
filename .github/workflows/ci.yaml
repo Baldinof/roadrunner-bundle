@@ -42,6 +42,12 @@ jobs:
           php-version: '${{ matrix.php-versions }}'
           extensions: mbstring,intl,mongodb
           tools: composer:v2,flex
+      - name: Ignore psr-http-message-bridge advisories on Symfony 5.4
+        if: matrix.sf-version == '5.4.*'
+        run: |
+          # Fixed releases of symfony/psr-http-message-bridge (a sentry-symfony dev dependency) require Symfony >= 6.4,
+          # so Symfony 5.4 can only resolve the affected versions. Dev-only, not used by this bundle at runtime.
+          composer config audit.ignore --json '["PKSA-q25n-5mw6-kn7b", "PKSA-ybnc-wbff-gtp5"]'
       - name: Require RoadRunner 3
         if: matrix.roadrunner == '3'
         run: |
