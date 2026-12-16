@@ -599,8 +599,7 @@ class HttpFoundationWorkerTest extends TestCase
             uri: 'https://localhost/foo/bar?hello=world',
             headers: [
                 'Hello-World-Header' => ['World'],
-            ],
-            query: ['hello' => 'world'],
+            ]
         );
 
         $innerWorker = new MockWorker();
@@ -788,6 +787,7 @@ class HttpFoundationWorkerTest extends TestCase
 
         $this->assertSame($expectedQuery, $symfonyRequest->query->all());
         $this->assertSame($expectedQueryString, $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame((parse_url($uri, \PHP_URL_PATH) ?? '').'?'.$expectedQueryString, $symfonyRequest->getRequestUri());
         parse_str((string) $symfonyRequest->server->get('QUERY_STRING'), $parsedServerQuery);
         $this->assertSame($symfonyRequest->query->all(), $parsedServerQuery);
     }
@@ -821,6 +821,36 @@ class HttpFoundationWorkerTest extends TestCase
             ['#' => '', 'id' => '2'],
             '%23=&id=2',
         ];
+    }
+
+    public function test_it_preserves_query_string_when_in_sync_with_query_bag()
+    {
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: 'http://app.example/path?b=1&a=%41&c%5B%5D=x+y',
+            query: ['b' => '1', 'a' => 'A', 'c' => ['x y']],
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertSame('b=1&a=%41&c%5B%5D=x+y', $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame('/path?b=1&a=%41&c%5B%5D=x+y', $symfonyRequest->getRequestUri());
+    }
+
+    public function test_it_keeps_uri_query_string_when_query_bag_is_empty()
+    {
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: 'http://app.example/path?a=1',
+            query: [],
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertSame('a=1', $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame('/path?a=1', $symfonyRequest->getRequestUri());
     }
 
     /**

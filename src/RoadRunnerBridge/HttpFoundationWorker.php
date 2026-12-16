@@ -162,10 +162,13 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
 
         $server['REQUEST_URI'] = $components['path'] ?? '';
         $queryString = $components['query'] ?? '';
-        parse_str($queryString, $parsedQuery);
 
-        if ($parsedQuery !== $request->query) {
-            $queryString = http_build_query($request->query, '', '&');
+        if ($request->query !== []) {
+            @parse_str($queryString, $parsedQuery);
+
+            if ($parsedQuery !== $request->query) {
+                $queryString = http_build_query($request->query, '', '&');
+            }
         }
 
         if ($queryString !== '') {
