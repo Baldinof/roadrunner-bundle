@@ -622,6 +622,152 @@ class HttpFoundationWorkerTest extends TestCase
         $this->assertArrayNotHasKey('HTTP_HELLO_WORLD_HEADER', $_SERVER);
     }
 
+    public function test_it_removes_underscores_from_headers()
+    {
+        $originalServer = $_SERVER;
+        unset($_SERVER['CONTENT_TYPE'], $_SERVER['CONTENT_LENGTH'], $_SERVER['HTTP_ONLY_UNDERSCORE'], $_SERVER['HTTP_HELLO_WORLD_HEADER']);
+
+        try {
+            $rrRequest = new RoadRunnerRequest(
+                headers: [
+                    'Hello-World-Header' => ['World'],
+                    'Hello_World_Header' => ['Fake'],
+                    'Only_Underscore' => ['Ignored'],
+                    'Content_Type' => ['text/evil'],
+                    'Content_Length' => ['999'],
+                ],
+                query: ['hello' => 'world'],
+            );
+
+            $innerWorker = new MockWorker();
+            $innerWorker->nextRequest = $rrRequest;
+
+            $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+            $symfonyRequest = $worker->waitRequest();
+
+            $this->assertEquals('World', $symfonyRequest->headers->get('Hello-World-Header'));
+            $this->assertEquals('World', $_SERVER['HTTP_HELLO_WORLD_HEADER']);
+            $this->assertFalse($symfonyRequest->headers->has('Only-Underscore'));
+            $this->assertFalse($symfonyRequest->headers->has('Only_Underscore'));
+            $this->assertArrayNotHasKey('HTTP_ONLY_UNDERSCORE', $_SERVER);
+            $this->assertFalse($symfonyRequest->headers->has('Content-Type'));
+            $this->assertArrayNotHasKey('CONTENT_TYPE', $_SERVER);
+            $this->assertFalse($symfonyRequest->headers->has('Content-Length'));
+            $this->assertArrayNotHasKey('CONTENT_LENGTH', $_SERVER);
+        } finally {
+            $_SERVER = $originalServer;
+        }
+    }
+
+    public function test_it_prevents_spoofing_trusted_forwarded_headers_with_underscores()
+    {
+        $originalServer = $_SERVER;
+        unset($_SERVER['HTTPS']);
+
+        SymfonyRequest::setTrustedProxies(
+            ['10.0.0.1'],
+            SymfonyRequest::HEADER_X_FORWARDED_FOR
+            | SymfonyRequest::HEADER_X_FORWARDED_HOST
+            | SymfonyRequest::HEADER_X_FORWARDED_PROTO
+            | SymfonyRequest::HEADER_X_FORWARDED_PORT
+        );
+
+        try {
+            $innerWorker = new MockWorker();
+            $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+
+            // Underscore headers alone cannot stand in for trusted X-Forwarded-* headers
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X_Forwarded_Host' => ['evil.example'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                    'X_Forwarded_Proto' => ['https'],
+                    'X_Forwarded_Port' => ['8443'],
+                ],
+            );
+
+            $symfonyRequest = $worker->waitRequest();
+
+            $this->assertSame('app.example', $symfonyRequest->getHost());
+            $this->assertSame('10.0.0.1', $symfonyRequest->getClientIp());
+            $this->assertSame('http', $symfonyRequest->getScheme());
+            $this->assertSame(80, $symfonyRequest->getPort());
+
+            // Underscore headers cannot override real X-Forwarded-* headers set by the proxy
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X-Forwarded-Host' => ['trusted.example'],
+                    'X_Forwarded_Host' => ['evil.example'],
+                    'X-Forwarded-For' => ['203.0.113.9'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $worker->waitRequest();
+
+            $this->assertSame('trusted.example', $symfonyRequest->getHost());
+            $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
+
+            // Mixed underscore and hyphen header names are also ignored
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X-Forwarded-For' => ['203.0.113.9'],
+                    'x_forwarded-for' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $worker->waitRequest();
+
+            $this->assertSame(['203.0.113.9'], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
+
+            // Pre-existing HTTP_* server params matching underscore headers are also cleared
+            $_SERVER['HTTP_X_FORWARDED_FOR'] = '127.0.0.1';
+            $workerWithServerHeader = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $workerWithServerHeader->waitRequest();
+
+            $this->assertSame([], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('10.0.0.1', $symfonyRequest->getClientIp());
+
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X-Forwarded-For' => ['203.0.113.9'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $workerWithServerHeader->waitRequest();
+
+            $this->assertSame(['203.0.113.9'], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
+        } finally {
+            SymfonyRequest::setTrustedProxies([], -1);
+            $_SERVER = $originalServer;
+        }
+    }
+
     private function createUploadedFile(string $content, int $error, string $clientFileName, string $clientMediaType)
     {
         $tmpPath = $this->createFile($clientFileName, $content);
