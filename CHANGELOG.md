@@ -4,24 +4,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.6.0] - Unreleased
+## [4.0.0] - Unreleased
 
 ### Changed
 
-- The RoadRunner PHP packages were renamed from `spiral/*` to `roadrunner/*`: the bundle now requires `roadrunner/roadrunner`, `roadrunner/worker`, `roadrunner/goridge` and `roadrunner/http`, and the optional integrations use `roadrunner/metrics`, `roadrunner/grpc` and `roadrunner/kv`. PHP namespaces are unchanged. See [UPGRADE-3-6.md](./UPGRADE-3-6.md)
+- The RoadRunner PHP packages were renamed from `spiral/*` to `roadrunner/*`: the bundle now requires `roadrunner/roadrunner`, `roadrunner/worker`, `roadrunner/goridge` and `roadrunner/http`, and the optional integrations use `roadrunner/metrics`, `roadrunner/grpc` and `roadrunner/kv`. PHP namespaces are unchanged. See [UPGRADE-4-0.md](./UPGRADE-4-0.md)
 - PHP 8.2 and RoadRunner 3 are now required, as the renamed packages require them
 - The default `.rr.yaml` and `.rr.dev.yaml` put the `gzip` middleware before `static`, because RoadRunner 3 runs middleware from left to right
 - The default `.rr.yaml` logs the `http` and `metrics` channels as JSON, like the root logger
 - Conflict with `spiral/roadrunner` releases before 3.0 (including RoadRunner 2023, 2024 and 2025)
 
-### Fixed
-
-- `TypeError` when a request has a numeric header name (e.g. `123`), which `roadrunner/http` >= 4.2 passes as an integer key
-
 ### Removed
 
 - Support of PHP 8.1
 - Support of RoadRunner 2023, 2024 and 2025
+
+## [3.6.0] - 2026-12-16
+
+### Added
+
+- Support of `multipart/form-data` bodies when the RoadRunner `http.raw_body` option is enabled, parsed with `riverline/multipart-parser`. Thank you [@dt-thomas-durand](https://github.com/dt-thomas-durand), see [#194](https://github.com/Baldinof/roadrunner-bundle/pull/194)
+- Blackfire transactions are named and request start and end are marked in the timeline. Thank you [@Nyholm](https://github.com/Nyholm), see [#196](https://github.com/Baldinof/roadrunner-bundle/pull/196)
+
+### Fixed
+
+- Request header names containing underscores are ignored, as in Symfony. They could override trusted `X-Forwarded-*` headers, see [GHSA-3m2p-97vh-fc73](https://github.com/Baldinof/roadrunner-bundle/security/advisories/GHSA-3m2p-97vh-fc73)
+- `QUERY_STRING` is kept in sync with the parsed query parameters, see [GHSA-54m3-px8h-xjfp](https://github.com/Baldinof/roadrunner-bundle/security/advisories/GHSA-54m3-px8h-xjfp)
+- `TypeError` when a request has a numeric header name (e.g. `123`), which `roadrunner/http` >= 4.2 passes as an integer key
+- The Blackfire probe is closed when the kernel throws. Thank you [@Nyholm](https://github.com/Nyholm), see [#196](https://github.com/Baldinof/roadrunner-bundle/pull/196)
 
 ## [3.5.0] - 2026-10-26
 

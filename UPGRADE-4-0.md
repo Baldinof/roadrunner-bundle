@@ -1,7 +1,7 @@
-# Upgrading from RoadRunner Bundle 3.5 to 3.6
+# Upgrading from RoadRunner Bundle 3.x to 4.0
 
 The RoadRunner PHP packages were renamed from `spiral/*` to `roadrunner/*`. The renamed packages require PHP 8.2 and
-RoadRunner 3, so version 3.6 of the bundle requires them too.
+RoadRunner 3, so version 4.0 of the bundle requires them too.
 
 The PHP namespaces did not change (`Spiral\RoadRunner\…`, `Spiral\Goridge\…`), your code does not need to be updated.
 
