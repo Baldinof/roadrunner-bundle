@@ -138,7 +138,7 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
     }
 
     /**
-     * @param array<non-empty-string, array<array-key, string>> $headers
+     * @param array<int|non-empty-string, array<array-key, string>> $headers
      */
     private function configureServer(RoadRunnerRequest $request, array $headers): array
     {
@@ -189,7 +189,7 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         $server['HTTP_USER_AGENT'] = '';
 
         foreach ($request->headers as $name => $_) {
-            if (str_contains($name, '_')) {
+            if (\is_string($name) && str_contains($name, '_')) {
                 $normalized = strtoupper(strtr($name, '-', '_'));
                 unset($server['HTTP_'.$normalized]);
                 if (\in_array($normalized, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true)) {
@@ -199,7 +199,8 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         }
 
         foreach ($headers as $key => $value) {
-            $key = strtoupper(str_replace('-', '_', $key));
+            // roadrunner/http >= 4.2 keeps numeric header names, which PHP stores as int keys
+            $key = strtoupper(str_replace('-', '_', (string) $key));
             if (\in_array($key, ['CONTENT_TYPE', 'CONTENT_LENGTH'])) {
                 $server[$key] = implode(', ', $value);
             } else {
@@ -253,10 +254,10 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
     }
 
     /**
-     * @return array<non-empty-string, array<array-key, string>>
+     * @return array<int|non-empty-string, array<array-key, string>>
      */
     private function sanitizeHeaders(RoadRunnerRequest $request): array
     {
-        return array_filter($request->headers, static fn (string $name): bool => !str_contains($name, '_'), \ARRAY_FILTER_USE_KEY);
+        return array_filter($request->headers, static fn (int|string $name): bool => \is_int($name) || !str_contains($name, '_'), \ARRAY_FILTER_USE_KEY);
     }
 }
