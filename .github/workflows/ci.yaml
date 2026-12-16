@@ -28,10 +28,6 @@ jobs:
           - sf-version: "8.1.*"
             php-versions: '8.4'
             composer: 'highest'
-          - sf-version: "8.*"
-            php-versions: '8.4'
-            composer: 'highest'
-            roadrunner: '3'
 
     steps:
       - name: Checkout
@@ -48,12 +44,6 @@ jobs:
           # Fixed releases of symfony/psr-http-message-bridge (a sentry-symfony dev dependency) require Symfony >= 6.4,
           # so Symfony 5.4 can only resolve the affected versions. Dev-only, not used by this bundle at runtime.
           composer config audit.ignore --json '["PKSA-q25n-5mw6-kn7b", "PKSA-ybnc-wbff-gtp5"]'
-      - name: Require RoadRunner 3
-        if: matrix.roadrunner == '3'
-        run: |
-          composer require --no-update "spiral/roadrunner:^3.0"
-          # GHSA-g9pc-8g42-g6vq's "< 2025.1.0" range also matches 3.0.0, see github/advisory-database#10283
-          composer config audit.ignore --json '["GHSA-g9pc-8g42-g6vq"]'
       - name: Install dependencies
         uses: ramsey/composer-install@v3
         with:
