@@ -161,9 +161,19 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         }
 
         $server['REQUEST_URI'] = $components['path'] ?? '';
-        if (isset($components['query']) && $components['query'] !== '') {
-            $server['QUERY_STRING'] = $components['query'];
-            $server['REQUEST_URI'] .= '?'.$components['query'];
+        $queryString = $components['query'] ?? '';
+
+        if ($request->query !== []) {
+            @parse_str($queryString, $parsedQuery);
+
+            if ($parsedQuery !== $request->query) {
+                $queryString = http_build_query($request->query, '', '&');
+            }
+        }
+
+        if ($queryString !== '') {
+            $server['QUERY_STRING'] = $queryString;
+            $server['REQUEST_URI'] .= '?'.$queryString;
         }
 
         if (isset($components['scheme']) && $components['scheme'] === 'https') {

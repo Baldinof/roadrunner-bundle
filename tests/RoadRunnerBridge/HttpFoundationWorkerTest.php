@@ -20,6 +20,7 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedJsonResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\UriSigner;
 use Symfony\Component\HttpKernel\Kernel;
 
 class HttpFoundationWorkerTest extends TestCase
@@ -766,6 +767,135 @@ class HttpFoundationWorkerTest extends TestCase
             SymfonyRequest::setTrustedProxies([], -1);
             $_SERVER = $originalServer;
         }
+    }
+
+    /**
+     * @dataProvider provideQueryStringSyncCases
+     */
+    public function test_it_keeps_query_string_in_sync_with_query_bag(string $uri, string $rawQuery, array $expectedQuery, string $expectedQueryString)
+    {
+        parse_str($rawQuery, $query);
+
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: $uri,
+            query: $query,
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertSame($expectedQuery, $symfonyRequest->query->all());
+        $this->assertSame($expectedQueryString, $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame((parse_url($uri, \PHP_URL_PATH) ?? '').'?'.$expectedQueryString, $symfonyRequest->getRequestUri());
+        parse_str((string) $symfonyRequest->server->get('QUERY_STRING'), $parsedServerQuery);
+        $this->assertSame($symfonyRequest->query->all(), $parsedServerQuery);
+    }
+
+    public function provideQueryStringSyncCases(): iterable
+    {
+        yield 'duplicate parameter after fragment' => [
+            'http://app.example/article?id=1#&id=2',
+            'id=1#&id=2',
+            ['id' => '2'],
+            'id=2',
+        ];
+
+        yield 'extra parameter after ampersand and fragment' => [
+            'http://app.example/article?id=1&#&admin=1',
+            'id=1&#&admin=1',
+            ['id' => '1', '#' => '', 'admin' => '1'],
+            'id=1&%23=&admin=1',
+        ];
+
+        yield 'nested array parameter overridden after fragment' => [
+            'http://app.example/download?user[id]=1#&user[id]=2',
+            'user[id]=1#&user[id]=2',
+            ['user' => ['id' => '2']],
+            'user%5Bid%5D=2',
+        ];
+
+        yield 'empty query before fragment' => [
+            'http://app.example/article?#&id=2',
+            '#&id=2',
+            ['#' => '', 'id' => '2'],
+            '%23=&id=2',
+        ];
+    }
+
+    public function test_it_preserves_query_string_when_in_sync_with_query_bag()
+    {
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: 'http://app.example/path?b=1&a=%41&c%5B%5D=x+y',
+            query: ['b' => '1', 'a' => 'A', 'c' => ['x y']],
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertSame('b=1&a=%41&c%5B%5D=x+y', $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame('/path?b=1&a=%41&c%5B%5D=x+y', $symfonyRequest->getRequestUri());
+    }
+
+    public function test_it_keeps_uri_query_string_when_query_bag_is_empty()
+    {
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: 'http://app.example/path?a=1',
+            query: [],
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertSame('a=1', $symfonyRequest->server->get('QUERY_STRING'));
+        $this->assertSame('/path?a=1', $symfonyRequest->getRequestUri());
+    }
+
+    /**
+     * @dataProvider provideSignedUriTamperingCases
+     */
+    public function test_it_rejects_tampered_signed_uris_with_fragment(string $baseUri, string $suffix)
+    {
+        if (!class_exists(UriSigner::class)) {
+            $this->markTestSkipped('Symfony\Component\HttpFoundation\UriSigner is not available.');
+        }
+
+        $signer = new UriSigner('secret');
+        $signed = $signer->sign($baseUri);
+        $corrupted = $signed.$suffix;
+        $rawQuery = (string) substr($corrupted, (int) strpos($corrupted, '?') + 1);
+        parse_str($rawQuery, $query);
+
+        $innerWorker = new MockWorker();
+        $innerWorker->nextRequest = new RoadRunnerRequest(
+            uri: $corrupted,
+            query: $query,
+        );
+
+        $worker = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+        $symfonyRequest = $worker->waitRequest();
+
+        $this->assertFalse($signer->checkRequest($symfonyRequest));
+    }
+
+    public function provideSignedUriTamperingCases(): iterable
+    {
+        yield 'duplicate parameter after #' => [
+            'http://app.example/download?user_id=1',
+            '#&user_id=2',
+        ];
+
+        yield 'extra parameter after &# ' => [
+            'http://app.example/download?user_id=1',
+            '&#&admin=1',
+        ];
+
+        yield 'nested array parameter after #' => [
+            'http://app.example/download?user[id]=1',
+            '#&user[id]=2',
+        ];
     }
 
     private function createUploadedFile(string $content, int $error, string $clientFileName, string $clientMediaType)
