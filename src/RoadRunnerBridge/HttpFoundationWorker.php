@@ -64,7 +64,8 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
 
     private function toSymfonyRequest(RoadRunnerRequest $rrRequest): SymfonyRequest
     {
-        $_SERVER = $this->configureServer($rrRequest);
+        $headers = $this->sanitizeHeaders($rrRequest);
+        $_SERVER = $this->configureServer($rrRequest, $headers);
 
         [$parsedBody, $uploads] = $this->parseBody($rrRequest);
 
@@ -80,7 +81,7 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
             $rrRequest->body
         );
 
-        $request->headers->add($this->sanitizeHeaders($rrRequest));
+        $request->headers->add($headers);
 
         return $request;
     }
@@ -136,7 +137,10 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         $this->tmpFiles = [];
     }
 
-    private function configureServer(RoadRunnerRequest $request): array
+    /**
+     * @param array<non-empty-string, array<array-key, string>> $headers
+     */
+    private function configureServer(RoadRunnerRequest $request, array $headers): array
     {
         $server = $this->originalServer;
 
@@ -174,7 +178,15 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
 
         $server['HTTP_USER_AGENT'] = '';
 
-        $headers = $this->sanitizeHeaders($request);
+        foreach ($request->headers as $name => $_) {
+            if (str_contains($name, '_')) {
+                $normalized = strtoupper(strtr($name, '-', '_'));
+                unset($server['HTTP_'.$normalized]);
+                if (\in_array($normalized, ['CONTENT_TYPE', 'CONTENT_LENGTH'], true)) {
+                    unset($server[$normalized]);
+                }
+            }
+        }
 
         foreach ($headers as $key => $value) {
             $key = strtoupper(str_replace('-', '_', $key));
@@ -230,8 +242,11 @@ final class HttpFoundationWorker implements HttpFoundationWorkerInterface
         return microtime(true);
     }
 
+    /**
+     * @return array<non-empty-string, array<array-key, string>>
+     */
     private function sanitizeHeaders(RoadRunnerRequest $request): array
     {
-        return array_filter($request->headers, fn($h) => !str_contains($h, '_'), ARRAY_FILTER_USE_KEY);
+        return array_filter($request->headers, static fn (string $name): bool => !str_contains($name, '_'), \ARRAY_FILTER_USE_KEY);
     }
 }

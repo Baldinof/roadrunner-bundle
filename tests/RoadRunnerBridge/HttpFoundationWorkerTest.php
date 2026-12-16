@@ -713,6 +713,55 @@ class HttpFoundationWorkerTest extends TestCase
 
             $this->assertSame('trusted.example', $symfonyRequest->getHost());
             $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
+
+            // Mixed underscore and hyphen header names are also ignored
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X-Forwarded-For' => ['203.0.113.9'],
+                    'x_forwarded-for' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $worker->waitRequest();
+
+            $this->assertSame(['203.0.113.9'], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
+
+            // Pre-existing HTTP_* server params matching underscore headers are also cleared
+            $_SERVER['HTTP_X_FORWARDED_FOR'] = '127.0.0.1';
+            $workerWithServerHeader = new HttpFoundationWorker($innerWorker, new HttpFoundationWorker\BufferedResponder());
+
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $workerWithServerHeader->waitRequest();
+
+            $this->assertSame([], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('10.0.0.1', $symfonyRequest->getClientIp());
+
+            $innerWorker->nextRequest = new RoadRunnerRequest(
+                remoteAddr: '10.0.0.1',
+                uri: 'http://app.example/',
+                headers: [
+                    'Host' => ['app.example'],
+                    'X-Forwarded-For' => ['203.0.113.9'],
+                    'X_Forwarded_For' => ['127.0.0.1'],
+                ],
+            );
+
+            $symfonyRequest = $workerWithServerHeader->waitRequest();
+
+            $this->assertSame(['203.0.113.9'], $symfonyRequest->headers->all('X-Forwarded-For'));
+            $this->assertSame('203.0.113.9', $symfonyRequest->getClientIp());
         } finally {
             SymfonyRequest::setTrustedProxies([], -1);
             $_SERVER = $originalServer;
