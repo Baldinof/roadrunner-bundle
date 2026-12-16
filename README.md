@@ -214,7 +214,7 @@ class YouController
 
 ## gRPC
 
-gRPC support is provided by the RoadRunner gRPC plugin, and requires the [`roadrunner/grpc`](https://github.com/roadrunner-php/grpc) composer dependency.
+gRPC support is provided by the RoadRunner gRPC plugin, and requires the [`roadrunner/grpc`](https://github.com/roadrunner/grpc) composer dependency.
 
 To configure Roadrunner for gRPC, refer to the configuration reference at https://docs.roadrunner.dev/docs/grpc/grpc. Basic configuration example:
 
