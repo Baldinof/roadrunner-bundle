@@ -74,6 +74,52 @@ class MultipartFormDataParserTest extends TestCase
         $this->assertSame($content, file_get_contents($uploads['bin']['tmpName']));
     }
 
+    /**
+     * @dataProvider provideContentsWithLineBreakBytes
+     */
+    public function test_it_keeps_line_break_bytes_around_the_end_of_file_content(string $content)
+    {
+        [, $uploads] = $this->parser()->parse(self::CONTENT_TYPE, self::body([
+            self::file('bin', 'file.bin', 'application/octet-stream', $content),
+            self::field('after', 'value'),
+        ]));
+
+        $this->assertSame(\strlen($content), $uploads['bin']['size']);
+        $this->assertSame($content, file_get_contents($uploads['bin']['tmpName']));
+    }
+
+    public static function provideContentsWithLineBreakBytes(): iterable
+    {
+        yield 'ends with CR' => ["abc\r"];
+        yield 'ends with several CR' => ["abc\r\r\r"];
+        yield 'ends with LF' => ["abc\n"];
+        yield 'ends with CRLF' => ["abc\r\n"];
+        yield 'ends with LF CR' => ["abc\n\r"];
+        yield 'only CR' => ["\r"];
+        yield 'contains CRLF' => ["a\r\nb\r\r\nc"];
+        yield 'random bytes ending with CR' => [random_bytes(1023)."\r"];
+    }
+
+    public function test_it_does_not_split_on_a_longer_boundary_prefix()
+    {
+        $content = "line 1\r\n--XXXY\r\nline 2\r\n--XXX-\r\n";
+
+        [, $uploads] = $this->parser()->parse(self::CONTENT_TYPE, self::body([
+            self::file('doc', 'doc.txt', 'text/plain', $content),
+        ]));
+
+        $this->assertSame($content, file_get_contents($uploads['doc']['tmpName']));
+    }
+
+    public function test_it_supports_preamble_epilogue_and_boundary_padding()
+    {
+        $body = "This is a preamble\r\n--XXX \t\r\n".self::field('a', '1')."\r\n--XXX--\r\nThis is an epilogue";
+
+        [$fields] = $this->parser()->parse(self::CONTENT_TYPE, $body);
+
+        $this->assertSame(['a' => '1'], $fields);
+    }
+
     public function test_it_parses_nested_files()
     {
         [, $uploads] = $this->parser()->parse(self::CONTENT_TYPE, self::body([
