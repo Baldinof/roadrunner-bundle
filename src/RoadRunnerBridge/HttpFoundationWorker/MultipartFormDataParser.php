@@ -37,20 +37,29 @@ final class MultipartFormDataParser
      */
     public function parse(string $contentType, string $body): array
     {
-        $stream = fopen('php://temp', 'r+');
+        $boundary = StreamedPart::getHeaderOption($contentType, 'boundary');
 
-        if ($stream === false) {
+        if (!\is_string($boundary) || $boundary === '') {
             return [[], [], []];
         }
 
-        fwrite($stream, "Content-Type: {$contentType}\r\n\r\n".$body);
+        $parts = [];
 
         try {
-            $parts = (new StreamedPart($stream))->getParts();
+            foreach (self::splitParts($body, $boundary) as $rawPart) {
+                $stream = fopen('php://temp', 'r+');
+
+                if ($stream === false) {
+                    return [[], [], []];
+                }
+
+                fwrite($stream, $rawPart);
+
+                // Each part is parsed on its own: its headers and body are read from a stream that holds nothing else
+                $parts[] = new StreamedPart($stream);
+            }
         } catch (\InvalidArgumentException|\LogicException) {
             return [[], [], []];
-        } finally {
-            fclose($stream);
         }
 
         $fields = [];
@@ -123,5 +132,68 @@ final class MultipartFormDataParser
         });
 
         return [$parsedFields, $files, $tmpFiles];
+    }
+
+    /**
+     * Splits a multipart body on its "CRLF--boundary" delimiters (RFC 2046).
+     *
+     * riverline/multipart-parser cannot be trusted to find the end of a part: when the content ends with a "\r"
+     * it removes that byte too, silently truncating uploads (https://github.com/Riverline/multipart-parser/issues/71).
+     * Only the headers and body of each (non multipart) part are parsed by the library.
+     *
+     * @return list<string> Raw parts: headers, empty line and body. Empty when the body is malformed.
+     */
+    private static function splitParts(string $body, string $boundary): array
+    {
+        $delimiter = "\r\n--".$boundary;
+        // The first delimiter has no CRLF before it
+        $data = "\r\n".$body;
+
+        $delimiterOffset = self::findDelimiter($data, $delimiter, 0);
+        $parts = [];
+
+        while ($delimiterOffset !== null) {
+            $afterDelimiter = $delimiterOffset + \strlen($delimiter);
+
+            if (substr($data, $afterDelimiter, 2) === '--') {
+                return $parts;
+            }
+
+            $lineEnd = strpos($data, "\r\n", $afterDelimiter);
+
+            if ($lineEnd === false) {
+                break;
+            }
+
+            // The CRLF ending the boundary line can also start the next delimiter (empty part)
+            $nextOffset = self::findDelimiter($data, $delimiter, $lineEnd);
+
+            if ($nextOffset !== null && $nextOffset > $lineEnd) {
+                $parts[] = substr($data, $lineEnd + 2, $nextOffset - $lineEnd - 2);
+            }
+
+            $delimiterOffset = $nextOffset;
+        }
+
+        // No closing delimiter
+        return [];
+    }
+
+    /**
+     * Finds a delimiter that is a whole boundary line, not the start of a longer line like "--boundaryX".
+     */
+    private static function findDelimiter(string $data, string $delimiter, int $offset): ?int
+    {
+        while (($position = strpos($data, $delimiter, $offset)) !== false) {
+            $rest = substr($data, $position + \strlen($delimiter), 1024);
+
+            if (preg_match('/\A(?:--|[ \t]*\r\n)/', $rest) === 1) {
+                return $position;
+            }
+
+            $offset = $position + 1;
+        }
+
+        return null;
     }
 }
