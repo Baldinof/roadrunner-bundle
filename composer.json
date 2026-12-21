@@ -40,7 +40,7 @@
     },
     "require-dev": {
         "symfony/var-dumper": "^6.0 || ^7.0 || ^8.0",
-        "sentry/sentry-symfony": "^4.5 || ^5.0",
+        "sentry/sentry-symfony": "^4.5 || ^5.0 || ^6.0",
         "symfony/framework-bundle": "^5.4 || ^6.0 || ^7.0 || ^8.0",
         "nyholm/psr7": "^1.2",
         "doctrine/mongodb-odm": "^2.2",

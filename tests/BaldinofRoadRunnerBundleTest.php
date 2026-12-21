@@ -8,8 +8,11 @@ use Baldinof\RoadRunnerBundle\BaldinofRoadRunnerBundle;
 use Baldinof\RoadRunnerBundle\Cache\KvCacheAdapter;
 use Baldinof\RoadRunnerBundle\EventListener\DeclareMetricsListener;
 use Baldinof\RoadRunnerBundle\Integration\Doctrine\DoctrineORMMiddleware;
+use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryListener;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryMiddleware;
+use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryRuntimeContextInterceptor;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryTracingRequestListenerDecorator;
+use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryWorkerListener;
 use Baldinof\RoadRunnerBundle\Integration\Xdebug\XdebugProxy;
 use Baldinof\RoadRunnerBundle\Integration\Xdebug\XdebugTriggerMiddleware;
 use Baldinof\RoadRunnerBundle\Reboot\AlwaysRebootStrategy;
@@ -19,6 +22,7 @@ use Baldinof\RoadRunnerBundle\Reboot\MaxJobsRebootStrategy;
 use Baldinof\RoadRunnerBundle\Reboot\OnExceptionRebootStrategy;
 use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use PHPUnit\Framework\TestCase;
+use Sentry\SentryBundle\Sentry;
 use Sentry\SentryBundle\SentryBundle;
 use Sentry\State\HubInterface;
 use Sentry\Tracing\TransactionContext;
@@ -42,6 +46,8 @@ class BaldinofRoadRunnerBundleTest extends TestCase
 {
     public function test_it_loads_sentry_middleware_if_needed()
     {
+        $this->requiresSentryWithHubs();
+
         $k = $this->getKernel([], [
             new SentryBundle(),
         ]);
@@ -55,6 +61,8 @@ class BaldinofRoadRunnerBundleTest extends TestCase
 
     public function test_with_sentry_tracing_disabled()
     {
+        $this->requiresSentryWithHubs();
+
         $k = $this->getKernel([
             'sentry' => [
                 'tracing' => [
@@ -74,6 +82,8 @@ class BaldinofRoadRunnerBundleTest extends TestCase
 
     public function test_with_sentry_tracing_enabled()
     {
+        $this->requiresSentryWithHubs();
+
         $k = $this->getKernel([
             'sentry' => [
                 'tracing' => [
@@ -93,6 +103,8 @@ class BaldinofRoadRunnerBundleTest extends TestCase
 
     public function test_sentry_tracing_decorator_implements_every_listener_method_of_the_decorated_listener()
     {
+        $this->requiresSentryWithHubs();
+
         $k = $this->getKernel([
             'sentry' => [
                 'tracing' => [
@@ -124,6 +136,8 @@ class BaldinofRoadRunnerBundleTest extends TestCase
 
     public function test_sentry_tracing_finishes_the_transaction_on_kernel_response()
     {
+        $this->requiresSentryWithHubs();
+
         $k = $this->getKernel([
             'sentry' => [
                 'tracing' => [
@@ -144,6 +158,38 @@ class BaldinofRoadRunnerBundleTest extends TestCase
         $c->get('event_dispatcher')->dispatch(new ResponseEvent($k, Request::create('/'), HttpKernelInterface::MAIN_REQUEST, new Response()), KernelEvents::RESPONSE);
 
         $this->assertNotNull($transaction->getEndTimestamp());
+    }
+
+    public function test_it_loads_the_runtime_context_integration_for_sentry_without_hubs()
+    {
+        if (!class_exists(Sentry::class)) {
+            $this->markTestSkipped('Requires sentry/sentry-symfony >= 6.');
+        }
+
+        $k = $this->getKernel([], [
+            new SentryBundle(),
+        ]);
+
+        $k->boot();
+
+        $c = $k->getContainer()->get('test.service_container');
+
+        $this->assertTrue($c->has(SentryWorkerListener::class));
+        $this->assertTrue($c->has(SentryRuntimeContextInterceptor::class));
+        $this->assertFalse($c->has(SentryMiddleware::class));
+        $this->assertFalse($c->has(SentryListener::class));
+        $this->assertFalse($c->has(SentryTracingRequestListenerDecorator::class));
+    }
+
+    public function test_it_does_not_load_the_runtime_context_integration_if_not_needed()
+    {
+        $k = $this->getKernel([], []);
+        $k->boot();
+
+        $c = $k->getContainer()->get('test.service_container');
+
+        $this->assertFalse($c->has(SentryWorkerListener::class));
+        $this->assertFalse($c->has(SentryRuntimeContextInterceptor::class));
     }
 
     public function test_it_does_not_load_sentry_middleware_if_not_needed()
@@ -383,5 +429,12 @@ class BaldinofRoadRunnerBundleTest extends TestCase
                 }
             }
         };
+    }
+
+    private function requiresSentryWithHubs(): void
+    {
+        if (class_exists(Sentry::class)) {
+            $this->markTestSkipped('Requires sentry/sentry-symfony < 6.');
+        }
     }
 }

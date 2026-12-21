@@ -12,7 +12,9 @@ use Baldinof\RoadRunnerBundle\Integration\Doctrine\DoctrineODMListener;
 use Baldinof\RoadRunnerBundle\Integration\Doctrine\DoctrineORMMiddleware;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryListener;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryMiddleware;
+use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryRuntimeContextInterceptor;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryTracingRequestListenerDecorator;
+use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryWorkerListener;
 use Baldinof\RoadRunnerBundle\Integration\Symfony\ConfigureVarDumperListener;
 use Baldinof\RoadRunnerBundle\Integration\Xdebug\XdebugProxy;
 use Baldinof\RoadRunnerBundle\Integration\Xdebug\XdebugTriggerMiddleware;
@@ -25,6 +27,7 @@ use Baldinof\RoadRunnerBundle\Reboot\OnExceptionRebootStrategy;
 use Doctrine\Persistence\ManagerRegistry;
 use Psr\Log\LoggerInterface;
 use Sentry\SentryBundle\EventListener\TracingRequestListener;
+use Sentry\SentryBundle\Sentry;
 use Sentry\State\HubInterface;
 use Spiral\Goridge\RPC\RPC;
 use Spiral\Goridge\RPC\RPCInterface;
@@ -174,25 +177,36 @@ class BaldinofRoadRunnerExtension extends Extension
         }
 
         if (isset($bundles['SentryBundle'])) {
-            $container
-                ->register(SentryMiddleware::class)
-                ->addArgument(new Reference(HubInterface::class));
+            if (class_exists(Sentry::class)) {
+                // sentry-symfony >= 6 has no hubs: it isolates every HTTP request in its own runtime context and finishes the transaction by itself
+                $container
+                    ->register(SentryWorkerListener::class)
+                    ->setAutoconfigured(true);
 
-            $container
-                ->register(SentryListener::class)
-                ->addArgument(new Reference(HubInterface::class))
-                ->setAutoconfigured(true);
+                $container->register(SentryRuntimeContextInterceptor::class);
 
-            $container
-                ->register(SentryTracingRequestListenerDecorator::class)
-                ->setDecoratedService(TracingRequestListener::class, null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
-                ->setArguments([
-                    new Reference(SentryTracingRequestListenerDecorator::class.'.inner'),
-                    new Reference(HubInterface::class),
-                ]);
+                $beforeInterceptors[] = SentryRuntimeContextInterceptor::class;
+            } else {
+                $container
+                    ->register(SentryMiddleware::class)
+                    ->addArgument(new Reference(HubInterface::class));
 
-            $beforeMiddlewares[] = SentryMiddleware::class;
-            $beforeInterceptors[] = SentryMiddleware::class;
+                $container
+                    ->register(SentryListener::class)
+                    ->addArgument(new Reference(HubInterface::class))
+                    ->setAutoconfigured(true);
+
+                $container
+                    ->register(SentryTracingRequestListenerDecorator::class)
+                    ->setDecoratedService(TracingRequestListener::class, null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+                    ->setArguments([
+                        new Reference(SentryTracingRequestListenerDecorator::class.'.inner'),
+                        new Reference(HubInterface::class),
+                    ]);
+
+                $beforeMiddlewares[] = SentryMiddleware::class;
+                $beforeInterceptors[] = SentryMiddleware::class;
+            }
         }
 
         if (isset($bundles['DoctrineMongoDBBundle'])) {

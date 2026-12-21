@@ -20,6 +20,15 @@ parameters:
           path: 'src/Integration/PHP/NativeSessionMiddleware.php'
         - message: '#Cannot cast mixed to string.#'
           path: 'src/Worker/Worker.php'
+        # The Sentry integration targets both sentry-symfony < 6 (hubs) and >= 6 (no hubs): one of the two sets of classes is always missing
+        - identifier: class.notFound
+          paths:
+            - src/Integration/Sentry
+            - src/DependencyInjection/BaldinofRoadRunnerExtension.php
+        - identifier: staticMethod.notFound
+          path: 'src/Integration/Sentry'
+        - identifier: function.notFound
+          path: 'src/Integration/Sentry'
         # Optional-dependency / version-dependent checks differ between lowest and highest deps
         - identifier: function.impossibleType
         - identifier: property.unusedType

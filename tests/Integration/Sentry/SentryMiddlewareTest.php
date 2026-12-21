@@ -37,6 +37,10 @@ final class SentryMiddlewareTest extends TestCase
 
     public function setUp(): void
     {
+        if (!class_exists(Hub::class)) {
+            $this->markTestSkipped('Requires sentry/sentry < 5 (hubs).');
+        }
+
         $this->onRequest = function () {
             SentrySdk::getCurrentHub()->captureMessage('Oops, there was an error');
 

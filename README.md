@@ -27,7 +27,7 @@ If you don't use Symfony Flex:
 
 Depending on installed bundle & your configuration, this bundles add some integrations:
 
-- **Sentry**: configure the request context (if the [`SentryBundle`](https://github.com/getsentry/sentry-symfony) is installed)
+- **Sentry**: configure the request context (if the [`SentryBundle`](https://github.com/getsentry/sentry-symfony) is installed). With `sentry/sentry-symfony` >= 6, HTTP requests are isolated by sentry-symfony itself; the bundle isolates gRPC invocations and flushes Sentry when the worker stops
 - **Sessions**: add the session cookie to the Symfony response (if `framework.sessions.enabled` config is `true`)
 - **Doctrine Mongo Bundle**: clear opened managers after each requests (if [`DoctrineMongoDBBundle`](https://github.com/doctrine/DoctrineMongoDBBundle) is installed)
 - **Doctrine ORM Bundle**: clear opened managers and check connection is still usable after each requests (if [`DoctrineBundle`](https://github.com/doctrine/DoctrineBundle) is installed)

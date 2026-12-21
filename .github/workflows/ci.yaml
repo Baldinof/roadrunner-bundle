@@ -32,6 +32,10 @@ jobs:
             php-versions: '8.4'
             composer: 'highest'
             roadrunner: '3'
+          - sf-version: "*"
+            php-versions: '8.4'
+            composer: 'highest'
+            sentry: '5'
 
     steps:
       - name: Checkout
@@ -54,6 +58,9 @@ jobs:
           composer require --no-update "spiral/roadrunner:^3.0"
           # GHSA-g9pc-8g42-g6vq's "< 2025.1.0" range also matches 3.0.0, see github/advisory-database#10283
           composer config audit.ignore --json '["GHSA-g9pc-8g42-g6vq"]'
+      - name: Require sentry-symfony 5
+        if: matrix.sentry == '5'
+        run: composer require --no-update "sentry/sentry-symfony:^5.0"
       - name: Install dependencies
         uses: ramsey/composer-install@v3
         with:
