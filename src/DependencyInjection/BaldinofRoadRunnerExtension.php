@@ -88,6 +88,13 @@ class BaldinofRoadRunnerExtension extends Extension
                 $strategyService = new Reference($strategy);
             }
 
+            if (\count($strategies) > 1 && $strategyService instanceof Definition) {
+                // Definitions inlined in the chain are not autoconfigured: their event subscribers would be ignored
+                $strategyId = 'baldinof_road_runner.kernel_reboot_strategy.'.$strategy;
+                $container->setDefinition($strategyId, $strategyService);
+                $strategyService = new Reference($strategyId);
+            }
+
             $strategyServices[] = $strategyService;
         }
 
