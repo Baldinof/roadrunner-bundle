@@ -6,6 +6,7 @@ namespace Tests\Baldinof\RoadRunnerBundle;
 
 use Baldinof\RoadRunnerBundle\BaldinofRoadRunnerBundle;
 use Baldinof\RoadRunnerBundle\Cache\KvCacheAdapter;
+use Baldinof\RoadRunnerBundle\Event\ForceKernelRebootEvent;
 use Baldinof\RoadRunnerBundle\EventListener\DeclareMetricsListener;
 use Baldinof\RoadRunnerBundle\Integration\Doctrine\DoctrineORMMiddleware;
 use Baldinof\RoadRunnerBundle\Integration\Sentry\SentryMiddleware;
@@ -31,6 +32,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Bundle\BundleInterface;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\Kernel;
@@ -299,6 +301,33 @@ class BaldinofRoadRunnerBundleTest extends TestCase
         $this->assertCount(2, $strategies);
         $this->assertInstanceOf(OnExceptionRebootStrategy::class, $strategies[0]);
         $this->assertInstanceOf(MaxJobsRebootStrategy::class, $strategies[1]);
+    }
+
+    public function test_chained_on_exception_strategy_receives_events()
+    {
+        $k = $this->getKernel([
+            'baldinof_road_runner' => [
+                'kernel_reboot' => [
+                    'strategy' => ['on_exception', 'max_jobs'],
+                ],
+            ],
+        ]);
+
+        $k->boot();
+
+        $c = $k->getContainer()->get('test.service_container');
+        $strategy = $c->get(KernelRebootStrategyInterface::class);
+
+        $this->assertFalse($strategy->shouldReboot());
+
+        $c->get('event_dispatcher')->dispatch(new ExceptionEvent($k, Request::create('/'), HttpKernelInterface::MAIN_REQUEST, new \RuntimeException()), KernelEvents::EXCEPTION);
+        $this->assertTrue($strategy->shouldReboot());
+
+        $strategy->clear();
+        $this->assertFalse($strategy->shouldReboot());
+
+        $c->get('event_dispatcher')->dispatch(new ForceKernelRebootEvent('test'));
+        $this->assertTrue($strategy->shouldReboot());
     }
 
     public function test_kv_can_be_configured()
